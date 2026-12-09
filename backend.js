@@ -10,6 +10,18 @@ const CODE_DAYS = 2;   // 입장 코드 유효 기간 (48시간)
 
 function fail(code) { const e = new Error(code); e.code = code; return e; }
 const blobToDataURL = b => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(b); });
+/* 목록용 작은 썸네일 (긴 변 360px, JPEG) — 목록을 빠르게 띄우려고 업로드할 때 함께 보냄 */
+async function makeThumb(blob) {
+  try {
+    const bmp = await createImageBitmap(blob);
+    const s = Math.min(1, 360 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * s)); c.height = Math.max(1, Math.round(bmp.height * s));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    if (bmp.close) bmp.close();
+    return c.toDataURL('image/jpeg', 0.75);
+  } catch (e) { return ''; }
+}
 
 /* ---------- 1. 실제 운영: Google Apps Script ---------- */
 async function call(action, data = {}) {
@@ -32,9 +44,10 @@ const remote = {
   checkCode: code => call('checkCode', { code }),
   async upload({ code, blob, layout, style, copies }) {
     const image = await blobToDataURL(blob);
+    const thumb = await makeThumb(blob);
     let last;
     for (let i = 0; i < 3; i++) {                     // 사람이 몰려 실패하면 자동으로 다시 시도
-      try { return await call('upload', { code, layout, style, copies: copies || 1, image }); }
+      try { return await call('upload', { code, layout, style, copies: copies || 1, image, thumb }); }
       catch (e) { last = e; if (['BAD_CODE', 'BAD_IMAGE'].includes(e.code)) throw e; await sleepMs(1500 * (i + 1)); }
     }
     throw last;
@@ -47,24 +60,21 @@ const remote = {
   setPrinted: (auth, id, printed) => call('setPrinted', { ...auth, id, printed }),
   setPrintedMany: (auth, ids, printed) => call('setPrintedMany', { ...auth, ids, printed }),
   setCopies: (auth, id, copies) => call('setCopies', { ...auth, id, copies }),
-  /* 사진은 비공개 파일이라 드라이브 주소를 쓰지 않고, 방 비밀번호 확인 후 앱스크립트에서 받아옴 */
+  /* 목록은 한 번의 요청으로 썸네일까지 받음. 원본은 인쇄·다운로드할 때만 따로 받음 */
   async list(auth, since) {
     const j = await call('list', { ...auth, since });
     if (j.same) return j;
-    const jobs = j.items.map(it => async () => {
-      const key = it.id;
-      if (!imgCache.has(key)) imgCache.set(key, call('image', { ...auth, id: it.id }).then(r => r.data));
-      try {
-        const data = await imgCache.get(key);
-        it.thumb = it.full = it.download = it.open = data;
-      } catch (e) { imgCache.delete(key); it.thumb = it.full = it.download = it.open = ''; }
-    });
-    // 동시에 너무 많이 요청하지 않도록 3개씩 나눠서 받음
-    for (let i = 0; i < jobs.length; i += 3) await Promise.all(jobs.slice(i, i + 3).map(f => f()));
+    j.items.forEach(it => { it.full = null; });
     return j;
+  },
+  /* 원본 한 장 (방 비밀번호 확인 후) — 한 번 받은 사진은 기억해 둠 */
+  async getFull(auth, it) {
+    if (it.full) return it.full;
+    const r = await call('image', { ...auth, id: it.id });
+    it.full = it.download = it.open = r.data;
+    return it.full;
   }
 };
-const imgCache = new Map();   // 같은 사진을 여러 번 받지 않도록 기억
 
 /* ---------- 2. 부스 모드: 이 기기 안에 저장 (IndexedDB) ---------- */
 const mem = { active: null, photos: new Map() };      // IndexedDB를 못 쓰는 환경용 예비 저장소
@@ -159,6 +169,7 @@ const local = {
   }
 };
 
+local.getFull = async () => null;   // 부스 모드는 이미 원본을 가지고 있어서 따로 받을 필요가 없음
 export const backend = MODE === 'remote' ? remote : local;
 
 /* 오류 코드를 학생/선생님이 이해할 수 있는 문장으로 */

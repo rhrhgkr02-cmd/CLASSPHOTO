@@ -215,7 +215,7 @@ function makeCard(it) {
     </div>`;
   const img = card.querySelector('img'), fb = card.querySelector('.img-fallback');
   img.addEventListener('error', () => { img.hidden = true; fb.hidden = false; });
-  img.src = it.thumb; fb.href = it.open;
+  img.src = it.thumb || ''; fb.href = it.open || '#';
   card.querySelector('[data-act="download"]').addEventListener('click', () => download(card._it));
   card.querySelector('[data-act="print"]').addEventListener('click', () => printPhoto(card._it));
   card.querySelector('[data-act="toggle"]').addEventListener('click', () => togglePrinted(card._it));
@@ -330,13 +330,20 @@ function buildA4Html(list, scale = 1) {
     @media print { body { zoom: 1 !important; } }
   </style></head><body>${pages.join('')}<script>function fit(){document.body.style.zoom=Math.min(1,(innerWidth-24)/1122.5);}addEventListener('resize',fit);fit();</script></body></html>`;
 }
-function printA4() {
+/* 인쇄·다운로드에 쓸 원본 사진을 필요한 것만 받아옴 */
+async function ensureFull(list) {
+  await Promise.all(list.map(it => (it.full ? null : backend.getFull(auth, it).catch(() => null))));
+}
+async function printA4() {
   const kind = $('#a4Modal input[name="a4t"]:checked')?.value || 'visible';
   const list = a4Targets(kind);
   if (!list.length) return;
+  // 팝업은 버튼을 누른 순간 먼저 열어야 차단되지 않음 → 사진은 그다음에 받아서 채움
   const win = window.open('', '_blank');
   if (!win) { ui.toast('팝업이 차단되었어요. 주소창에서 팝업을 허용해 주세요'); return; }
-  win.document.write(buildA4Html(list)); win.document.close();
+  win.document.write('<p style="font-family:sans-serif;padding:20px">사진을 불러오는 중이에요… 잠시만 기다려 주세요</p>'); win.document.close();
+  await ensureFull(list);
+  win.document.open(); win.document.write(buildA4Html(list)); win.document.close();
   const markAfter = $('#a4Mark').checked;
   $('#a4Modal').hidden = true;
   // 모든 사진이 불러와진 뒤 인쇄 창 열기
@@ -360,7 +367,8 @@ function printA4() {
 }
 
 /* ---------- 다운로드 / 인쇄 / 인쇄 완료 ---------- */
-function download(it) {
+async function download(it) {
+  await ensureFull([it]);
   const no = items.length - items.indexOf(it);
   const a = document.createElement('a');
   a.href = it.download;
@@ -368,10 +376,12 @@ function download(it) {
   document.body.appendChild(a); a.click(); a.remove();
 }
 /* 바로 인쇄: 이 사진한 장을 인쇄 장수만큼 A4에 넣어서 찍습니다 */
-function printPhoto(it) {
+async function printPhoto(it) {
   const win = window.open('', '_blank');
   if (!win) { ui.toast('팝업이 차단되었어요. 주소창에서 팝업을 허용해 주세요'); return; }
-  win.document.write(buildA4Html([it])); win.document.close();
+  win.document.write('<p style="font-family:sans-serif;padding:20px">사진을 불러오는 중이에요… 잠시만 기다려 주세요</p>'); win.document.close();
+  await ensureFull([it]);
+  win.document.open(); win.document.write(buildA4Html([it])); win.document.close();
   const imgs = [...win.document.images]; let left = imgs.length;
   const go = () => { if (--left <= 0) setTimeout(() => win.print(), 400); };
   imgs.forEach(im => (im.complete ? go() : (im.onload = im.onerror = go)));

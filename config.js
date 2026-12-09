@@ -13,5 +13,5 @@
    ========================================================= */
 window.PHOTOBOOTH_CONFIG = {
   BOOTH_PASSWORD: "8282",   // 부스 모드 선생님 비밀번호
-  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbynkwxb3N2NW4lt_S9fOCxzk6GK_2MhKkditHK4RnflgDK5Gaxp3jIOWAH-qM_8We-q/exec"       // (선택) 공용 서버 주소(…/exec). 비워 두면 부스 모드
+  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbz3qle3pNH0PSaa3Jzah5r3SVEVtz0tD9Ii7dCV0hCycNbQPbaV936mARhA5GpF_xQ/exec"       // (선택) 공용 서버 주소(…/exec). 비워 두면 부스 모드
 };

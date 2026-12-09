@@ -1,6 +1,6 @@
 /* =========================================================
    PHOTO BOOTH ✦ 선생님 모드 (admin.js)
-   - 비밀번호 입장 → 입장 코드(4자리, 각 3일) 만들기 · 불러오기 · 삭제
+   - 비밀번호 입장 → 입장 코드(4자리, 각 48시간) 만들기 · 불러오기 · 삭제
    - 여러 선생님이 각자 '방'을 만들어 사용 (자기 방 사진만 보임)
    - 학생이 보낸 사진을 8초마다 확인해서 보여줌
    - [원본 다운로드] [바로 인쇄] [인쇄 완료 표시] [사진 삭제] [A4로 모아 인쇄]
@@ -119,7 +119,7 @@ async function refresh(force) {
 }
 function setLive(cls, text) { const l = $('#tLive'); l.className = 'live ' + cls; $('#tLiveText').textContent = text; }
 
-/* ---------- 입장 코드 (여러 개, 각 3일 보관 · 불러오기 · 삭제) ---------- */
+/* ---------- 입장 코드 (여러 개, 각 48시간 보관 · 불러오기 · 삭제) ---------- */
 function remainText(ms) {
   if (ms <= 0) return '만료됨';
   const d = Math.floor(ms / 864e5), h = Math.floor(ms % 864e5 / 36e5), m = Math.floor(ms % 36e5 / 6e4);
@@ -169,7 +169,7 @@ async function newCode() {
   try {
     const j = await backend.createCode(auth);
     codes = j.codes; viewCode = j.created.code;
-    ui.toast(`새 입장 코드: ${j.created.code} (3일 동안 사용 가능)`);
+    ui.toast(`새 입장 코드: ${j.created.code} (48시간 동안 사용 가능)`);
   } catch (err) { ui.toast(errorText(err)); }
   renderCode();
 }

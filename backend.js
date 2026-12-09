@@ -6,7 +6,7 @@
 const SCRIPT_URL = String(window.PHOTOBOOTH_CONFIG?.APPS_SCRIPT_URL || '').trim().replace(/\/+$/, '');
 export const MODE = /^https:\/\/script\.google\.com\/.+\/exec$/.test(SCRIPT_URL) ? 'remote' : 'local';
 export const TEST_PASSWORD = String(window.PHOTOBOOTH_CONFIG?.BOOTH_PASSWORD || '0000');
-const CODE_DAYS = 3;
+const CODE_DAYS = 2;   // 입장 코드 유효 기간 (48시간)
 
 function fail(code) { const e = new Error(code); e.code = code; return e; }
 const blobToDataURL = b => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(b); });
@@ -47,19 +47,24 @@ const remote = {
   setPrinted: (auth, id, printed) => call('setPrinted', { ...auth, id, printed }),
   setPrintedMany: (auth, ids, printed) => call('setPrintedMany', { ...auth, ids, printed }),
   setCopies: (auth, id, copies) => call('setCopies', { ...auth, id, copies }),
+  /* 사진은 비공개 파일이라 드라이브 주소를 쓰지 않고, 방 비밀번호 확인 후 앱스크립트에서 받아옴 */
   async list(auth, since) {
     const j = await call('list', { ...auth, since });
     if (j.same) return j;
-    j.items.forEach(it => {
-      const id = encodeURIComponent(it.id);
-      it.thumb = `https://drive.google.com/thumbnail?id=${id}&sz=w800`;
-      it.full = `https://drive.google.com/thumbnail?id=${id}&sz=w2400`;
-      it.download = `https://drive.google.com/uc?export=download&id=${id}`;
-      it.open = `https://drive.google.com/file/d/${id}/view`;
+    const jobs = j.items.map(it => async () => {
+      const key = it.id;
+      if (!imgCache.has(key)) imgCache.set(key, call('image', { ...auth, id: it.id }).then(r => r.data));
+      try {
+        const data = await imgCache.get(key);
+        it.thumb = it.full = it.download = it.open = data;
+      } catch (e) { imgCache.delete(key); it.thumb = it.full = it.download = it.open = ''; }
     });
+    // 동시에 너무 많이 요청하지 않도록 3개씩 나눠서 받음
+    for (let i = 0; i < jobs.length; i += 3) await Promise.all(jobs.slice(i, i + 3).map(f => f()));
     return j;
   }
 };
+const imgCache = new Map();   // 같은 사진을 여러 번 받지 않도록 기억
 
 /* ---------- 2. 부스 모드: 이 기기 안에 저장 (IndexedDB) ---------- */
 const mem = { active: null, photos: new Map() };      // IndexedDB를 못 쓰는 환경용 예비 저장소
@@ -94,7 +99,7 @@ const store = {
   }
 };
 const urlCache = new Map();
-/* 코드 여러 개를 3일씩 보관 (만료된 코드는 자동으로 사라짐) */
+/* 코드 여러 개를 48시간씩 보관 (만료된 코드는 자동으로 사라짐) */
 const localCodes = () => {
   const now = Date.now(), list = (ls.get('pb_test_codes') || []).filter(c => now < c.expiresAt);
   const legacy = ls.get('pb_test_active');                       // 이전 버전 호환

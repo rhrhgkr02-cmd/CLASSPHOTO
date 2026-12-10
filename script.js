@@ -45,7 +45,7 @@ function buildPostcard() {
 }
 /* 그림 프레임(제미나이 원본 시트에서 자른 것). 좌표는 원본 픽셀 기준, 출력은 3배 */
 const IMG_FRAMES = {
-  redbow4: { name: '빨간 리본 4컷', sub: '세로 2×2 · 크리스마스', cuts: 4, file: 'assets/redbow4', w: 300, h: 406,
+  redbow4: { name: '빨간 리본 4컷', sub: '2×2 그리드 · 크리스마스', cuts: 4, kind: '4p', file: 'assets/redbow4', w: 300, h: 406,
     slots: [{ x: 29, y: 51, w: 112, h: 150 }, { x: 155, y: 51, w: 111, h: 150 }, { x: 29, y: 216, w: 112, h: 149 }, { x: 155, y: 216, w: 111, h: 149 }],
     pieces: [[-41, -19, 252, 290], [85, -19, 251, 290], [-41, 146, 252, 289], [85, 146, 251, 289]] },
   xmas_4v_holidays: { name: '크리스마스 1', sub: '4컷 세로 · 특별 프레임', cuts: 4, kind: '4v', file: 'assets/xmas_4v_holidays', w: 320, h: 960, scale: 2, transparent: true, special: true,
@@ -138,7 +138,7 @@ const LAYOUTS = {
   strip4: { ...buildStrip('strip4', '세로 4컷', '2×6 inch · 클래식 스트립', 4), kindId: '4v' },
   postcard: { ...buildPostcard(), kindId: '4p' },
   mini3: { ...buildStrip('mini3', '미니 3컷', '2×4.7 inch · 컴팩트', 3), kindId: '3' },
-  redbow4: { ...buildImageLayout('redbow4'), kindId: '4v', special: true, group: 'xmas' }
+  redbow4: { ...buildImageLayout('redbow4'), kindId: '4p', special: true, group: 'xmas' }
 };
 for (const id of Object.keys(IMG_FRAMES)) if (IMG_FRAMES[id].special) LAYOUTS[id] = { ...buildImageLayout(id), kindId: IMG_FRAMES[id].kind, group: IMG_FRAMES[id].group || 'xmas' };
 

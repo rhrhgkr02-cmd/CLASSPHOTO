@@ -1,17 +1,13 @@
 /* =========================================================
-   🔑 설정 파일 (선생님이 수정하는 유일한 파일)
+   🔑 설정 파일
    ---------------------------------------------------------
-   ▶ 부스 모드 (기본, 설정 필요 없음)
-     부스에 둔 노트북/태블릿 한 대에서 학생이 찍고 보내면,
-     같은 기기의 [선생님 모드]에 사진이 쌓여요. 거기서 다운로드·인쇄.
-     BOOTH_PASSWORD 만 원하는 숫자로 바꿔 주세요.
-
-   ▶ 공용 서버 모드 (선택 · 관리자만 준비)
-     여러 선생님이 함께 쓰고 학생 휴대폰에서도 보내려면
-     설치가이드 'B'를 따라 Apps Script 주소를 APPS_SCRIPT_URL 에 붙여넣으세요.
-     다른 선생님들은 [선생님 모드 → 새 방 만들기]로 바로 사용해요.
+   ▶ 선생님께 보내기 모드 (서버 사용): APPS_SCRIPT_URL 에 앱스크립트 주소를 넣고
+     SAVE_ONLY 를 false 로 둡니다. (지금 파일)
+   ▶ 저장 모드 (서버 없이 PNG/PDF 저장): APPS_SCRIPT_URL 을 비워 두고
+     SAVE_ONLY 를 true 로 둡니다.
    ========================================================= */
 window.PHOTOBOOTH_CONFIG = {
-  BOOTH_PASSWORD: "8282",   // 부스 모드 선생님 비밀번호
-  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbz3qle3pNH0PSaa3Jzah5r3SVEVtz0tD9Ii7dCV0hCycNbQPbaV936mARhA5GpF_xQ/exec"       // (선택) 공용 서버 주소(…/exec). 비워 두면 부스 모드
+  BOOTH_PASSWORD: "8282",            // 선생님 모드 비밀번호 (부스 모드에서만 쓰임)
+  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbz3qle3pNH0PSaa3Jzah5r3SVEVtz0tD9Ii7dCV0hCycNbQPbaV936mARhA5GpF_xQ/exec",
+  SAVE_ONLY: false                   // false: 선생님께 보내기 사용
 };

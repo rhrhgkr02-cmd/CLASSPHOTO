@@ -15,6 +15,7 @@ const SHOTS_PER_SET = 8;     // 한 세트 촬영 장수
 const COUNTDOWN_SEC = 8;     // 컷마다 카운트다운(초)
 const EXPORT_SCALE = 1;      // 최종 PNG 배율 (1 = 300dpi 인쇄 품질. 2로 올리면 더 선명하지만 전송이 느려짐)
 const MAX_CAPTURE_SIDE = 1920;
+const SAVE_ONLY = !!window.PHOTOBOOTH_CONFIG?.SAVE_ONLY;   // true면 선생님께 보내기 없이 PNG/PDF 저장만 (config.js에서 설정)
 const MAX_COPIES = Math.max(1, Math.min(10, Number(window.PHOTOBOOTH_CONFIG?.MAX_COPIES) || 4)); // 학생이 고를 수 있는 인쇄 장수 상한 (config.js에서 조정)
 const JPEG_QUALITY = 0.93;   // 서버로 보낼 때 JPG 품질 (0.9~0.95 권장)
 
@@ -679,15 +680,22 @@ function renderFrame(canvas, { L, scale, photos, adjust, deco, stickers = [], pr
 
 /* ---------- 그림 프레임 렌더러 & 컷별 조각 오버레이 ---------- */
 const IMG_CACHE = {};
-async function loadImageAssets() {
-  await loadSampleImages();
-  return Promise.all(Object.values(IMG_FRAMES).map(f => new Promise(res => {
+function loadFrameOnce(f) {
+  return new Promise(res => {
     if (IMG_CACHE[f.file]) return res();
     const im = new Image();
     im.onload = () => { IMG_CACHE[f.file] = im; res(); };
     im.onerror = () => res();
     im.src = f.file + '_frame.png';
-  })));
+  });
+}
+/* kindId를 주면 그 모양의 그림 프레임만 기다리고, 나머지는 뒤에서 조용히 받음 (첫 화면 대기 최소화) */
+async function loadImageAssets(kindId) {
+  await loadSampleImages();
+  const all = Object.values(IMG_FRAMES);
+  if (!kindId) return Promise.all(all.map(loadFrameOnce));
+  await Promise.all(all.filter(f => f.kind === kindId).map(loadFrameOnce));
+  setTimeout(() => all.forEach(loadFrameOnce), 0);
 }
 function renderImageFrame(canvas, { L, scale, photos, adjust, stickers = [], preview = false }) {
   const x = canvas.getContext('2d'); x.save(); x.scale(scale, scale);
@@ -829,7 +837,7 @@ function enterPhoneGuide() { $('#phoneUnderstand').checked = false; $('#btnPhone
 /* ---------- HOME ---------- */
 async function renderHome() {
   await BASE_FONTS_READY;
-  await loadImageAssets();
+  await loadSampleImages();
   const s = samples();
   renderFrame($('#homeStripL'), { L: LAYOUTS.strip4, scale: .32, photos: [s[0], s[1], s[2], s[3]], adjust: DEFAULT_ADJUST(), deco: { ...DEFAULT_DECO(), style: 'pink', color: '#F8D3E0' } });
   renderFrame($('#homeStripR'), { L: LAYOUTS.strip4, scale: .32, photos: [s[4], s[5], s[6], s[7]], adjust: DEFAULT_ADJUST(), deco: { ...DEFAULT_DECO(), style: 'y2k', color: '#E4E5EA' } });
@@ -898,8 +906,8 @@ function syncKindCards() {
 /* ---------- STEP 1-b. 고른 모양의 프레임 모아서 보기 (기본 + 그림 프레임) ---------- */
 async function enterLayout() {
   await BASE_FONTS_READY;
-  await loadImageAssets();
   const K = kindById(state.kindId);
+  await loadImageAssets(K ? K.id : undefined);
   if (!K) { show('kind'); return; }
   $('#layoutTitle').textContent = `${K.name} 프레임 고르기`;
   const grid = $('#layoutGrid');
@@ -935,8 +943,8 @@ async function enterLayout() {
 /* 프레임 고르기: 한 번에 한 장씩 보고 좌우 '이전/다음'으로 넘김 (스크롤 최소화) */
 async function enterLayoutPaged(keepTab) {
   await BASE_FONTS_READY;
-  await loadImageAssets();
   const K = kindById(state.kindId);
+  await loadImageAssets(K ? K.id : undefined);
   if (!K) { show('kind'); return; }
   $('#layoutTitle').textContent = `${K.name} 프레임 고르기`;
   const all = Object.values(LAYOUTS).filter(L => L.kindId === K.id);
@@ -1487,19 +1495,109 @@ async function enterSend() {
   renderCopies();
   $('#sendReady').hidden = false; $('#sendDone').hidden = true;
   $('#sendStatus').textContent = ''; $('#sendProgress').hidden = true; $('#sendBar').style.width = '0%';
-  $('#demoNotice').hidden = MODE !== 'local';
+  $('#demoNotice').hidden = MODE !== 'local' || SAVE_ONLY;
   $('#btnSend').disabled = true; $('#btnSend').textContent = '완성본 만드는 중…';
   const f = fontById(state.deco.font);
   await Promise.all([BASE_FONTS_READY, ensureFont(f.id, f.weight, state.deco.text || '가')]);
   const L = layout(), c = document.createElement('canvas');
   renderFrame(c, { L, scale: EXPORT_SCALE, photos: slotPhotos(), adjust: state.adjust, deco: state.deco, stickers: state.stickers });
-  // 학생 화면에서는 PNG만 저장 (원본 품질 유지)
-  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  // 선생님께 보내기: JPEG로 용량을 줄임 / 저장 모드: PNG로 저장 (PDF는 저장할 때 따로 만듦)
+  const blob = await new Promise(r => c.toBlob(r, SAVE_ONLY ? 'image/png' : 'image/jpeg', 0.92));
   c.width = c.height = 0;
   if (state.finalUrl) URL.revokeObjectURL(state.finalUrl);
   state.finalBlob = blob; state.finalUrl = URL.createObjectURL(blob);
   $('#sendImg').src = state.finalUrl; $('#doneImg').src = state.finalUrl;
   $('#btnSend').disabled = false; $('#btnSend').innerHTML = '선생님께 보내기 <span aria-hidden="true">→</span>';
+  $('#btnSavePng').disabled = false; $('#btnSavePdf').disabled = false;
+}
+/* 파일 저장: 아티팩트 안에서는 claude 저장 기능을, 깃허브 등 일반 사이트에서는 다운로드 링크를 씀 */
+async function downloadBlob(blob, name) {
+  let dl = null;
+  try { dl = window.claude ? await window.claude.use('downloads') : null; } catch (e) { dl = null; }
+  if (dl) {
+    try { await dl.save({ filename: name, data: blob }); return true; }
+    catch (e) { if (e && (e.code === 'declined' || e.code === 'rate_limited')) return false; /* 그 밖의 경우는 아래 방법으로 */ }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  return true;
+}
+const stampName = () => { const d = new Date(), p = n => String(n).padStart(2, '0');   // 예: 20261210_003412
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
+function finishSave(msg) {
+  state.sent = true;
+  $('#sendReady').hidden = true; $('#sendDone').hidden = false;
+  $('#doneMsg').innerHTML = msg;
+  initAudio(); beep(1318, .12, .1); setTimeout(() => beep(1760, .16, .1), 120);
+}
+async function saveAsPng() {
+  if (!state.finalBlob) return;
+  if (await downloadBlob(state.finalBlob, `인생네컷_${stampName()}.png`)) finishSave('PNG 파일로 저장했어요!<br>파일을 선생님께 전해 주세요.');
+}
+/* 인쇄 장수 입력 창: 고른 장수를 돌려주고, 취소하면 null */
+let pdfResolve = null;
+function askCopies() {
+  return new Promise(res => {
+    pdfResolve = res;
+    $('#pdfCount').textContent = '1';
+    $('#pdfModal').hidden = false;
+  });
+}
+async function saveAsPdf() {
+  if (!state.finalBlob) return;
+  const n = await askCopies();
+  if (!n) return;
+  const jpg = await toJpegBlob(state.finalBlob);
+  const pdf = await makePdf(jpg, n);
+  if (await downloadBlob(pdf, `인생네컷_${stampName()}_${n}장.pdf`)) finishSave(`인쇄용 PDF(${n}장)로 저장했어요!<br>선생님께 파일을 보여 주고 프린트를 부탁해 주세요.`);
+}
+async function toJpegBlob(blob) {
+  const bmp = await createImageBitmap(blob);
+  const c = document.createElement('canvas');
+  c.width = bmp.width; c.height = bmp.height;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0);
+  if (bmp.close) bmp.close();
+  const out = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92));
+  c.width = c.height = 0;
+  return out;
+}
+/* A4 한 장짜리 PDF에 사진을 가운데 맞춰 넣기 (외부 라이브러리 없이 직접 만듦) */
+async function makePdf(jpegBlob, copies = 1) {
+  const bmp = await createImageBitmap(jpegBlob);
+  const W = bmp.width, H = bmp.height; if (bmp.close) bmp.close();
+  const bytes = new Uint8Array(await jpegBlob.arrayBuffer());
+  const PW = 595, PH = 842, M = 24;                       // A4 (pt), 여백 24pt
+  const sc = Math.min((PW - 2 * M) / W, (PH - 2 * M) / H);
+  const dw = W * sc, dh = H * sc, px = (PW - dw) / 2, py = (PH - dh) / 2;
+  const n = Math.max(1, Math.min(10, copies | 0));        // 페이지 수 = 인쇄 장수
+  // 객체 번호는 1..total 빈틈 없이: 1 카탈로그, 2 페이지트리, 3 이미지, 이후 페이지/내용 쌍
+  const IMG = 3;
+  const pageIds = Array.from({ length: n }, (_, i) => 4 + 2 * i);
+  const total = 3 + 2 * n;
+  const enc = new TextEncoder(), parts = [], offs = [];
+  let len = 0;
+  const put = d => { parts.push(d); len += d.length; };
+  const txt = t => put(enc.encode(t));
+  const obj = (k, body) => { offs[k] = len; txt(`${k} 0 obj\n${body}\nendobj\n`); };
+  txt('%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n');
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, `<< /Type /Pages /Kids [${pageIds.map(id => id + ' 0 R').join(' ')}] /Count ${n} >>`);
+  const content = `q ${dw.toFixed(2)} 0 0 ${dh.toFixed(2)} ${px.toFixed(2)} ${py.toFixed(2)} cm /Im0 Do Q`;
+  pageIds.forEach(pid => {
+    obj(pid, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 ${IMG} 0 R >> >> /Contents ${pid + 1} 0 R >>`);
+    obj(pid + 1, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+  });
+  offs[IMG] = len;
+  txt(`${IMG} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${W} /Height ${H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${bytes.length} >>\nstream\n`);
+  put(bytes);
+  txt('\nendstream\nendobj\n');
+  const xref = len;
+  let table = `xref\n0 ${total + 1}\n0000000000 65535 f \n`;
+  for (let k = 1; k <= total; k++) table += String(offs[k]).padStart(10, '0') + ' 00000 n \n';
+  txt(table + `trailer\n<< /Size ${total + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts, { type: 'application/pdf' });
 }
 
 async function sendToTeacher() {
@@ -1545,11 +1643,11 @@ function resetAll() {
 
 /* ---------- 12. 이벤트 연결 ---------- */
 function bind() {
-  $('#btnStudent').addEventListener('click', () => { initAudio(); phoneSession = false; show(codeStore.get() ? 'kind' : 'code'); });
+  $('#btnStudent').addEventListener('click', () => { initAudio(); phoneSession = false; show(SAVE_ONLY || codeStore.get() ? 'kind' : 'code'); });
   $('#btnStudentPhone').addEventListener('click', () => { initAudio(); phoneSession = true; show('phoneGuide'); });
   $('#phoneUnderstand').addEventListener('change', e => { $('#btnPhoneNext').disabled = !e.target.checked; });
   $('#btnPhoneBack').addEventListener('click', () => show('home'));
-  $('#btnPhoneNext').addEventListener('click', () => show(codeStore.get() ? 'kind' : 'code'));
+  $('#btnPhoneNext').addEventListener('click', () => show(SAVE_ONLY || codeStore.get() ? 'kind' : 'code'));
   $('#btnTeacher').addEventListener('click', () => show('tlogin'));
   $('#btnCodeChange').addEventListener('click', () => { codeStore.clear(); show('code'); });
   $('#codeForm').addEventListener('submit', submitCode);
@@ -1623,6 +1721,17 @@ function bind() {
   $('#btnStkNext').addEventListener('click', () => { selectedStk = null; show('send'); });
 
   $('#btnSend').addEventListener('click', sendToTeacher);
+  $('#btnSavePng').addEventListener('click', saveAsPng);
+  $('#btnSavePdf').addEventListener('click', saveAsPdf);
+  $('#pdfMinus').addEventListener('click', () => { const v = Math.max(1, Number($('#pdfCount').textContent) - 1); $('#pdfCount').textContent = v; });
+  $('#pdfPlus').addEventListener('click', () => { const v = Math.min(10, Number($('#pdfCount').textContent) + 1); $('#pdfCount').textContent = v; });
+  $('#pdfOk').addEventListener('click', () => { $('#pdfModal').hidden = true; if (pdfResolve) { pdfResolve(Number($('#pdfCount').textContent)); pdfResolve = null; } });
+  $('#pdfCancel').addEventListener('click', () => { $('#pdfModal').hidden = true; if (pdfResolve) { pdfResolve(null); pdfResolve = null; } });
+  if (SAVE_ONLY) {
+    $('#btnTeacher').hidden = true;                       // 저장 모드에서는 선생님 모드를 숨김
+    $('#btnSend').hidden = true; $('#btnSavePng').hidden = false; $('#btnSavePdf').hidden = false;
+    $('.copies-card').hidden = true;                      // 저장 모드에서는 인쇄 장수를 고르지 않음
+  }
   $('#copyMinus').addEventListener('click', () => { state.copies -= 1; renderCopies(); });
   $('#copyPlus').addEventListener('click', () => { state.copies += 1; renderCopies(); });
   $('#btnSendBack').addEventListener('click', () => { if (!state.sending && !state.sent) show('sticker'); });
